@@ -362,7 +362,7 @@ const MarkdownTextInput: MarkdownTextInputComponent = React.forwardRef<MarkdownT
         updateTextColor(divRef.current, e.target.textContent ?? '');
         const previousText = divRef.current.value;
         let parsedText = normalizeValue(
-          inputType === 'pasteText' ? pasteContent.current || '' : parseInnerHTMLToText(e.target as MarkdownTextInputElement, contentSelection.current.start, inputType, multiline),
+          inputType === 'pasteText' ? pasteContent.current || '' : parseInnerHTMLToText(e.target as MarkdownTextInputElement, contentSelection.current.start, inputType, multiline, contentSelection.current.end),
         );
 
         // Firefox can remove a trailing <br> while typing. Other browsers can replace text without first updating the cached selection, so preserve their DOM value.
@@ -380,6 +380,16 @@ const MarkdownTextInput: MarkdownTextInputComponent = React.forwardRef<MarkdownT
 
         if (maxLength !== undefined && parsedText.length > maxLength) {
           parsedText = previousText;
+        }
+
+        // A delete can't leave more text than the previous value minus the selected range
+        if (inputType?.startsWith('delete') && !isComposing) {
+          const {start, end} = contentSelection.current;
+          if (end > start && parsedText.length > previousText.length - (end - start)) {
+            parsedText = previousText.slice(0, start) + previousText.slice(end);
+          } else if (parsedText.length > previousText.length) {
+            parsedText = previousText;
+          }
         }
 
         const prevSelection = contentSelection.current ?? {start: 0, end: 0};
@@ -656,14 +666,30 @@ const MarkdownTextInput: MarkdownTextInputComponent = React.forwardRef<MarkdownT
       [onClick],
     );
 
-    const handleCopy: ClipboardEventHandler<HTMLDivElement> = useCallback((e) => {
-      if (!divRef.current || !contentSelection.current) {
+    // React skips onSelect while a mouse button is down, so read the live selection before acting on it
+    const syncSelectionFromDOM = useCallback(() => {
+      if (!divRef.current) {
         return;
       }
-      e.preventDefault();
-      const text = divRef.current?.value.substring(contentSelection.current.start, contentSelection.current.end);
-      e.clipboardData.setData('text/plain', text ?? '');
-    }, []);
+      const liveSelection = getCurrentCursorPosition(divRef.current);
+      if (liveSelection && liveSelection.start >= 0 && liveSelection.end >= liveSelection.start) {
+        contentSelection.current = liveSelection;
+        updateRefSelectionVariables(liveSelection);
+      }
+    }, [updateRefSelectionVariables]);
+
+    const handleCopy: ClipboardEventHandler<HTMLDivElement> = useCallback(
+      (e) => {
+        syncSelectionFromDOM();
+        if (!divRef.current || !contentSelection.current) {
+          return;
+        }
+        e.preventDefault();
+        const text = divRef.current?.value.substring(contentSelection.current.start, contentSelection.current.end);
+        e.clipboardData.setData('text/plain', text ?? '');
+      },
+      [syncSelectionFromDOM],
+    );
 
     const handleCut = useCallback(
       (e: React.ClipboardEvent<HTMLDivElement>) => {
@@ -790,6 +816,21 @@ const MarkdownTextInput: MarkdownTextInputComponent = React.forwardRef<MarkdownT
       updateRefSelectionVariables(newSelection);
       setCursorPosition(divRef.current, newSelection.start, newSelection.end);
     }, [selection, updateRefSelectionVariables]);
+
+    useEffect(() => {
+      const div = divRef.current;
+      if (!div) {
+        return;
+      }
+      // React's onBeforeInput doesn't fire for deletions, so listen natively
+      const handleBeforeInput = (e: InputEvent) => {
+        if (e.inputType.startsWith('delete') && !e.isComposing) {
+          syncSelectionFromDOM();
+        }
+      };
+      div.addEventListener('beforeinput', handleBeforeInput);
+      return () => div.removeEventListener('beforeinput', handleBeforeInput);
+    }, [syncSelectionFromDOM]);
 
     useEffect(() => {
       const handleReconnect = () => {

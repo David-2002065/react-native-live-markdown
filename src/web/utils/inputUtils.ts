@@ -64,7 +64,7 @@ function didTwoCodeblocksMerge(node: ChildNode | null) {
 /**
  * Parses the HTML structure of a MarkdownTextInputElement to a plain text string. Used for getting the correct value of the input element.
  */
-function parseInnerHTMLToText(target: MarkdownTextInputElement, cursorPosition: number, inputType?: string, isMultiline = true): string {
+function parseInnerHTMLToText(target: MarkdownTextInputElement, cursorPosition: number, inputType?: string, isMultiline = true, selectionEnd = cursorPosition): string {
   const stack: ChildNode[] = [target];
   let text = '';
   let shouldAddNewline = false;
@@ -155,7 +155,13 @@ function parseInnerHTMLToText(target: MarkdownTextInputElement, cursorPosition: 
 
   // Force letter removal if the input value haven't changed but input type is 'delete'
   if (text === target.value && inputType?.includes('delete')) {
-    text = text.slice(0, cursorPosition - 1) + text.slice(cursorPosition);
+    if (selectionEnd > cursorPosition) {
+      text = text.slice(0, cursorPosition) + text.slice(selectionEnd);
+    } else if (inputType.includes('Forward')) {
+      text = text.slice(0, cursorPosition) + text.slice(cursorPosition + 1);
+    } else if (cursorPosition > 0) {
+      text = text.slice(0, cursorPosition - 1) + text.slice(cursorPosition);
+    }
   }
   return text;
 }
