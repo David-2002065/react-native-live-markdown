@@ -362,7 +362,9 @@ const MarkdownTextInput: MarkdownTextInputComponent = React.forwardRef<MarkdownT
         updateTextColor(divRef.current, e.target.textContent ?? '');
         const previousText = divRef.current.value;
         let parsedText = normalizeValue(
-          inputType === 'pasteText' ? pasteContent.current || '' : parseInnerHTMLToText(e.target as MarkdownTextInputElement, contentSelection.current.start, inputType, multiline, contentSelection.current.end),
+          inputType === 'pasteText'
+            ? pasteContent.current || ''
+            : parseInnerHTMLToText(e.target as MarkdownTextInputElement, contentSelection.current.start, inputType, multiline, contentSelection.current.end),
         );
 
         // Firefox can remove a trailing <br> while typing. Other browsers can replace text without first updating the cached selection, so preserve their DOM value.
@@ -824,9 +826,10 @@ const MarkdownTextInput: MarkdownTextInputComponent = React.forwardRef<MarkdownT
       }
       // React's onBeforeInput doesn't fire for deletions, so listen natively
       const handleBeforeInput = (e: InputEvent) => {
-        if (e.inputType.startsWith('delete') && !e.isComposing) {
-          syncSelectionFromDOM();
+        if (!e.inputType.startsWith('delete') || e.isComposing) {
+          return;
         }
+        syncSelectionFromDOM();
       };
       div.addEventListener('beforeinput', handleBeforeInput);
       return () => div.removeEventListener('beforeinput', handleBeforeInput);
